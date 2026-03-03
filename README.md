@@ -8,7 +8,7 @@
 
 - Стриминг ответов в реальном времени
 - Персистентная история диалогов в SQLite (WAL mode)
-- 4 стратегии управления контекстом: summary, sliding window, sticky facts, branching
+- 5 стратегий управления контекстом: summary, sliding window, sticky facts, branching, memory layers
 - Автоматическое сжатие контекста (суммаризация старых сообщений)
 - Загрузка файлов в контекст (текст и PDF, до 10 МБ)
 - Визуализация использования контекстного окна (ASCII)
@@ -73,6 +73,17 @@ Assistant> ...
 | `/branches` | Список веток |
 | `/checkout <имя>` | Переключиться на ветку |
 
+При стратегии `memory_layers` доступны команды управления памятью:
+
+| Команда | Описание |
+|---------|----------|
+| `/memory` | Обзор всех слоёв памяти |
+| `/memory working` | Показать рабочую память |
+| `/memory longterm` | Показать долговременную память |
+| `/memory add working\|longterm <кат> <ключ> <зн>` | Добавить запись |
+| `/memory rm working\|longterm <ключ>` | Удалить запись |
+| `/memory clear working\|longterm` | Очистить слой памяти |
+
 ## Конфигурация
 
 Приоритет: **CLI-флаги > переменные окружения > `.env` файл > значения по умолчанию**.
@@ -114,8 +125,10 @@ Assistant> ...
 | `AGENT_CHUNK_SIZE` | `10` | Размер батча для суммаризации |
 | `AGENT_SUMMARY_MODEL` | — | Модель для суммаризации (по умолчанию = основная) |
 | `AGENT_STRATEGY` | `summary` | Стратегия управления контекстом |
-| `AGENT_WINDOW_SIZE` | `20` | Размер окна для sliding_window / sticky_facts |
+| `AGENT_WINDOW_SIZE` | `20` | Размер окна для sliding_window / sticky_facts / memory_layers |
 | `AGENT_FACTS_MODEL` | — | Модель для извлечения фактов (sticky_facts) |
+| `AGENT_CLASSIFIER_MODEL` | — | Модель для классификатора памяти (memory_layers) |
+| `AGENT_MEMORY_DIR` | `.memory` | Папка для файлов памяти (memory_layers) |
 
 ## Стратегии управления контекстом
 
@@ -209,6 +222,30 @@ You> /branches
     быстрая-сортировка
 ```
 
+### `memory_layers`
+
+Трёхслойная система памяти, вдохновлённая когнитивной архитектурой:
+
+- **Краткосрочная** — последние N сообщений в окне (`WindowSize`)
+- **Рабочая** — текущие цели, ограничения, прогресс, решения (файл `.memory/working.md`)
+- **Долговременная** — профиль пользователя, предпочтения, знания о проекте (файл `.memory/longterm.md`)
+
+После каждого ответа LLM-классификатор анализирует обмен репликами и автоматически распределяет информацию по слоям. Рабочая и долговременная память добавляются в system prompt как XML-блоки `<working_memory>` и `<long_term_memory>`.
+
+```bash
+# С параметрами по умолчанию
+./agent -strategy memory_layers
+
+# Увеличить окно и задать отдельную модель для классификатора
+./agent -strategy memory_layers -window-size 30
+AGENT_CLASSIFIER_MODEL=claude-haiku-4-5
+
+# Через переменные окружения
+AGENT_STRATEGY=memory_layers AGENT_WINDOW_SIZE=30 AGENT_CLASSIFIER_MODEL=claude-haiku-4-5 ./agent
+```
+
+Команда `/memory` показывает содержимое всех слоёв. Подкоманды позволяют вручную добавлять, удалять и очищать записи.
+
 ## Архитектура
 
 ```
@@ -231,6 +268,9 @@ internal/
     sliding_window.go      — SlidingWindow
     sticky_facts.go        — StickyFacts
     branching.go           — Branching
+    memory_layers.go       — MemoryLayers
+  memory/
+    memory.go              — файловое хранилище памяти (.memory/*.md)
   stats/
     stats.go               — статистика сессии
   pricing/
