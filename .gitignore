@@ -11,5 +11,6 @@ history.db-shm
 /.features
 agent.exe~
 /test-results
+/.memory
 /.memory-test
 /test-results-memory
